@@ -938,7 +938,7 @@
             <div class="shape-hints-row" id="shape-hints-row"></div>
             ${mistakeBadgeHtml}
           `;
-          quiz.mapController = renderWorldMap(country.iso, document.getElementById('map-box'));
+          quiz.mapController = GlobeMap.render(country.iso, document.getElementById('map-box'));
         }
 
         elTextQuizContainer.innerHTML = `
