@@ -9,14 +9,31 @@ const ShapeEngine = (() => {
   let lowResBorders = null;
   let highResLand = null;
   let highResBorders = null;
+  let lowResRegions = null;
+  let highResRegions = null;
   const featureByIso = new Map();
   const centroidByIso = new Map();
+
+  function buildRegionCollections(features) {
+    const buckets = { EU: [], AF: [], AS: [], NA: [], SA: [], OC: [], OTHER: [] };
+    for (const f of features) {
+      const numId = String(f.id).padStart(3, '0');
+      const iso = NUMERIC_TO_ISO.get(numId);
+      const country = iso ? COUNTRY_MAP.get(iso) : null;
+      const reg = country && buckets[country.region] ? country.region : 'OTHER';
+      buckets[reg].push(f);
+    }
+    const result = {};
+    for (const [reg, list] of Object.entries(buckets)) {
+      result[reg] = { type: 'FeatureCollection', features: list };
+    }
+    return result;
+  }
 
   async function load() {
     if (loaded) return;
     if (loadingPromise) return loadingPromise;
     loadingPromise = (async () => {
-      // 50m für exakte Umrisse & alle Mini-Inseln + 110m parallel für 60-FPS-Drehung
       const [res50, res110] = await Promise.all([
         fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json'),
         fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json').catch(() => null)
@@ -39,22 +56,26 @@ const ShapeEngine = (() => {
         }
       }
 
-      // Scharfes 50m-Mesh (inkl. aller Karibik-, Pazifik- & Mikrostaaten)
+      // Scharfes 50m-Mesh + Kontinent-Gruppen (inkl. aller Mini-Inseln)
       highResLand = topo50.objects.land
         ? topojson.feature(topo50, topo50.objects.land)
         : fc50;
       highResBorders = topojson.mesh(topo50, topo50.objects.countries, (a, b) => a !== b);
+      highResRegions = buildRegionCollections(fc50.features);
 
-      // Leichtgewichtiges 110m-Mesh für flüssige 60-FPS-Bewegung
+      // Leichtgewichtiges 110m-Mesh + Kontinent-Gruppen für flüssige 60-FPS-Drehung
       if (res110 && res110.ok) {
         const topo110 = await res110.json();
+        const fc110 = topojson.feature(topo110, topo110.objects.countries);
         lowResLand = topo110.objects.land
           ? topojson.feature(topo110, topo110.objects.land)
-          : topojson.feature(topo110, topo110.objects.countries);
+          : fc110;
         lowResBorders = topojson.mesh(topo110, topo110.objects.countries, (a, b) => a !== b);
+        lowResRegions = buildRegionCollections(fc110.features);
       } else {
         lowResLand = highResLand;
         lowResBorders = highResBorders;
+        lowResRegions = highResRegions;
       }
 
       loaded = true;
@@ -62,37 +83,16 @@ const ShapeEngine = (() => {
     return loadingPromise;
   }
 
-  function hasIso(iso) {
-    return featureByIso.has(iso);
-  }
-
-  function getFeature(iso) {
-    return featureByIso.get(iso);
-  }
-
-  function getCentroid(iso) {
-    return centroidByIso.get(iso);
-  }
-
-  function getAllFeatures() {
-    return allFeatures;
-  }
-
-  function getLowResLand() {
-    return lowResLand;
-  }
-
-  function getLowResBorders() {
-    return lowResBorders;
-  }
-
-  function getHighResLand() {
-    return highResLand;
-  }
-
-  function getHighResBorders() {
-    return highResBorders;
-  }
+  function hasIso(iso) { return featureByIso.has(iso); }
+  function getFeature(iso) { return featureByIso.get(iso); }
+  function getCentroid(iso) { return centroidByIso.get(iso); }
+  function getAllFeatures() { return allFeatures; }
+  function getLowResLand() { return lowResLand; }
+  function getLowResBorders() { return lowResBorders; }
+  function getHighResLand() { return highResLand; }
+  function getHighResBorders() { return highResBorders; }
+  function getLowResRegions() { return lowResRegions; }
+  function getHighResRegions() { return highResRegions; }
 
   // Haversine-Entfernung in km + Kompassrichtung
   function distanceAndBearing(fromIso, toIso) {
@@ -132,16 +132,85 @@ const ShapeEngine = (() => {
     getLowResBorders,
     getHighResLand,
     getHighResBorders,
+    getLowResRegions,
+    getHighResRegions,
     distanceAndBearing
   };
 })();
 
 /* ======================================================================
-   6B. INTERAKTIVER 3D-OLED-GLOBUS (60 FPS + SMART LOD FÜR MINI-INSELN)
+   6B. INTERAKTIVER 3D-GLOBUS (60 FPS + SMART LOD + 3 THEMES)
    ====================================================================== */
 const GlobeMap = (() => {
   const graticule = d3.geoGraticule10();
   const SPHERE = { type: 'Sphere' };
+  const THEME_STORAGE_KEY = 'gm_globe_theme';
+  const THEME_ORDER = ['earth', 'colorful', 'oled'];
+
+  const THEMES = {
+    earth: {
+      label: '🌍 Erde',
+      glowInner: 'rgba(56, 189, 248, 0.34)',
+      glowMid: 'rgba(37, 99, 235, 0.14)',
+      ocean: ['#2563eb', '#1d4ed8', '#0c2352'],
+      graticule: 'rgba(255, 255, 255, 0.11)',
+      landFill: '#2f855a',
+      landStroke: '#14532d',
+      borderStroke: 'rgba(15, 45, 28, 0.72)',
+      targetFill: '#f59e0b',
+      targetStroke: '#fef3c7',
+      pulseRgb: '251, 191, 36',
+      revealFill: '#34d399',
+      revealStroke: '#ffffff',
+      revealRgb: '52, 211, 153',
+      rimStroke: 'rgba(147, 197, 253, 0.55)'
+    },
+    colorful: {
+      label: '🎨 Bunt',
+      glowInner: 'rgba(56, 189, 248, 0.3)',
+      glowMid: 'rgba(14, 165, 233, 0.12)',
+      ocean: ['#0ea5e9', '#0284c7', '#082f49'],
+      graticule: 'rgba(255, 255, 255, 0.12)',
+      regions: {
+        EU: '#6366f1',
+        AF: '#ea580c',
+        AS: '#10b981',
+        NA: '#ec4899',
+        SA: '#84cc16',
+        OC: '#a855f7',
+        OTHER: '#cbd5e1'
+      },
+      landStroke: 'rgba(15, 23, 42, 0.45)',
+      borderStroke: 'rgba(15, 23, 42, 0.55)',
+      targetFill: '#fde047',
+      targetStroke: '#ffffff',
+      pulseRgb: '253, 224, 71',
+      revealFill: '#4ade80',
+      revealStroke: '#ffffff',
+      revealRgb: '74, 222, 128',
+      rimStroke: 'rgba(186, 230, 253, 0.55)'
+    },
+    oled: {
+      label: '🌙 OLED',
+      glowInner: 'rgba(56, 189, 248, 0.22)',
+      glowMid: 'rgba(14, 165, 233, 0.08)',
+      ocean: ['#0f2744', '#08162b', '#030812'],
+      graticule: 'rgba(148, 163, 184, 0.07)',
+      landFill: '#1c2a3f',
+      landStroke: '#0a1220',
+      borderStroke: '#0a1220',
+      targetFill: '#38bdf8',
+      targetStroke: '#e0f2fe',
+      pulseRgb: '56, 189, 248',
+      revealFill: '#10b981',
+      revealStroke: '#a7f3d0',
+      revealRgb: '16, 185, 129',
+      rimStroke: 'rgba(56, 189, 248, 0.34)'
+    }
+  };
+
+  let activeThemeId = localStorage.getItem(THEME_STORAGE_KEY);
+  if (!THEMES[activeThemeId]) activeThemeId = 'earth';
 
   function render(targetIso, container) {
     const canvas = document.createElement('canvas');
@@ -149,10 +218,20 @@ const GlobeMap = (() => {
     container.insertBefore(canvas, container.firstChild);
     const ctx = canvas.getContext('2d', { alpha: true });
 
+    // Live-Theme-Umschalter unten links in der Globus-Box
+    const themeBtn = document.createElement('button');
+    themeBtn.type = 'button';
+    themeBtn.className = 'globe-theme-btn';
+    themeBtn.setAttribute('aria-label', 'Globus-Design wechseln');
+    themeBtn.textContent = THEMES[activeThemeId].label;
+    container.appendChild(themeBtn);
+
     const lowLand = ShapeEngine.getLowResLand();
     const lowBorders = ShapeEngine.getLowResBorders();
     const highLand = ShapeEngine.getHighResLand();
     const highBorders = ShapeEngine.getHighResBorders();
+    const lowRegions = ShapeEngine.getLowResRegions();
+    const highRegions = ShapeEngine.getHighResRegions();
 
     const targetFeature = ShapeEngine.getFeature(targetIso);
     const targetCentroid = ShapeEngine.getCentroid(targetIso) || [0, 20];
@@ -181,12 +260,12 @@ const GlobeMap = (() => {
     let currentScale = baseScale * 0.96;
     let pulsePhase = 0;
 
-    // Gecachte Gradients
+    // Gecachte Gradients (pro Radius & Theme)
     let cachedGradR = -1;
+    let cachedGradTheme = null;
     let cachedGlow = null;
     let cachedOcean = null;
 
-    // Interaktions-Status für Smart-LOD (110m beim Drehen, 50m im Stillstand & Nah-Zoom)
     let animId = null;
     let inertiaId = null;
     const pointers = new Map();
@@ -201,13 +280,16 @@ const GlobeMap = (() => {
 
     const path = d3.geoPath(projection, ctx);
 
-    function ensureGradients(cx, cy, r) {
-      if (Math.abs(r - cachedGradR) < 0.5 && cachedGlow && cachedOcean) return;
+    function ensureGradients(cx, cy, r, theme) {
+      if (Math.abs(r - cachedGradR) < 0.5 && cachedGradTheme === activeThemeId && cachedGlow && cachedOcean) {
+        return;
+      }
       cachedGradR = r;
+      cachedGradTheme = activeThemeId;
 
       cachedGlow = ctx.createRadialGradient(cx, cy, r * 0.88, cx, cy, r * 1.16);
-      cachedGlow.addColorStop(0, 'rgba(56, 189, 248, 0.22)');
-      cachedGlow.addColorStop(0.55, 'rgba(14, 165, 233, 0.08)');
+      cachedGlow.addColorStop(0, theme.glowInner);
+      cachedGlow.addColorStop(0.55, theme.glowMid);
       cachedGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
       cachedOcean = ctx.createRadialGradient(
@@ -218,25 +300,26 @@ const GlobeMap = (() => {
         cy,
         r
       );
-      cachedOcean.addColorStop(0, '#0f2744');
-      cachedOcean.addColorStop(0.6, '#08162b');
-      cachedOcean.addColorStop(1, '#030812');
+      cachedOcean.addColorStop(0, theme.ocean[0]);
+      cachedOcean.addColorStop(0.6, theme.ocean[1]);
+      cachedOcean.addColorStop(1, theme.ocean[2]);
     }
 
     function draw() {
       if (!canvas.isConnected) return;
       ctx.clearRect(0, 0, width, height);
 
+      const theme = THEMES[activeThemeId];
       const cx = width / 2;
       const cy = height / 2;
       const r = currentScale;
-      ensureGradients(cx, cy, r);
+      ensureGradients(cx, cy, r, theme);
 
       const isMoving = pointers.size > 0 || animId !== null || inertiaId !== null;
-      // Smart-LOD: Scharfes 50m-Mesh im Stillstand oder ab 2.5× Zoom (zeigt alle Mini-Inseln!)
       const useHighRes = !isMoving || currentScale >= baseScale * 2.5;
       const landMesh = useHighRes ? highLand : lowLand;
       const borderMesh = useHighRes ? highBorders : lowBorders;
+      const regionMeshes = useHighRes ? highRegions : lowRegions;
 
       // 1. Atmosphären-Glow
       ctx.fillStyle = cachedGlow;
@@ -253,17 +336,33 @@ const GlobeMap = (() => {
       // 3. Dezentes Gradnetz
       ctx.beginPath();
       path(graticule);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.07)';
+      ctx.strokeStyle = theme.graticule;
       ctx.lineWidth = 0.6;
       ctx.stroke();
 
-      // 4. Alle Kontinente & Inseln in EINEM Draw-Call
-      if (landMesh) {
+      // 4. Kontinente & Inseln (entweder 1 Mesh oder 7 bunte Kontinent-Gruppen)
+      if (theme.regions && regionMeshes) {
+        for (const [reg, color] of Object.entries(theme.regions)) {
+          const fc = regionMeshes[reg];
+          if (!fc || fc.features.length === 0) continue;
+          ctx.beginPath();
+          path(fc);
+          ctx.fillStyle = color;
+          ctx.fill();
+        }
+        if (landMesh) {
+          ctx.beginPath();
+          path(landMesh);
+          ctx.strokeStyle = theme.landStroke;
+          ctx.lineWidth = 0.6;
+          ctx.stroke();
+        }
+      } else if (landMesh) {
         ctx.beginPath();
         path(landMesh);
-        ctx.fillStyle = '#1c2a3f';
+        ctx.fillStyle = theme.landFill;
         ctx.fill();
-        ctx.strokeStyle = '#0a1220';
+        ctx.strokeStyle = theme.landStroke;
         ctx.lineWidth = 0.6;
         ctx.stroke();
       }
@@ -272,7 +371,7 @@ const GlobeMap = (() => {
       if (borderMesh) {
         ctx.beginPath();
         path(borderMesh);
-        ctx.strokeStyle = '#0a1220';
+        ctx.strokeStyle = theme.borderStroke;
         ctx.lineWidth = 0.55;
         ctx.stroke();
       }
@@ -286,8 +385,8 @@ const GlobeMap = (() => {
           path(wf);
           ctx.fillStyle = '#ef4444';
           ctx.fill();
-          ctx.strokeStyle = '#fca5a5';
-          ctx.lineWidth = 0.8;
+          ctx.strokeStyle = '#fecaca';
+          ctx.lineWidth = 0.9;
           ctx.stroke();
         }
       }
@@ -296,10 +395,10 @@ const GlobeMap = (() => {
       if (targetFeature) {
         ctx.beginPath();
         path(targetFeature);
-        ctx.fillStyle = revealed ? '#10b981' : '#38bdf8';
+        ctx.fillStyle = revealed ? theme.revealFill : theme.targetFill;
         ctx.fill();
-        ctx.strokeStyle = revealed ? '#a7f3d0' : '#e0f2fe';
-        ctx.lineWidth = 1.35;
+        ctx.strokeStyle = revealed ? theme.revealStroke : theme.targetStroke;
+        ctx.lineWidth = 1.5;
         ctx.stroke();
       }
 
@@ -309,24 +408,21 @@ const GlobeMap = (() => {
         if (dist < Math.PI / 2 - 0.04) {
           const pt = projection(targetCentroid);
           if (pt) {
-            // Dezenter Kernpunkt, solange man nicht extrem nah rangezoomt hat
             if (currentScale < baseScale * 6.5) {
               ctx.beginPath();
-              ctx.arc(pt[0], pt[1], 3.2, 0, Math.PI * 2);
-              ctx.fillStyle = revealed ? '#10b981' : '#38bdf8';
+              ctx.arc(pt[0], pt[1], 3.4, 0, Math.PI * 2);
+              ctx.fillStyle = revealed ? theme.revealFill : theme.targetFill;
               ctx.fill();
               ctx.strokeStyle = '#ffffff';
-              ctx.lineWidth = 1;
+              ctx.lineWidth = 1.1;
               ctx.stroke();
             }
 
             const ringR = 6 + pulsePhase * 16;
             ctx.beginPath();
             ctx.arc(pt[0], pt[1], ringR, 0, Math.PI * 2);
-            ctx.strokeStyle = revealed
-              ? `rgba(16, 185, 129, ${1 - pulsePhase})`
-              : `rgba(56, 189, 248, ${1 - pulsePhase})`;
-            ctx.lineWidth = 1.8;
+            ctx.strokeStyle = `rgba(${revealed ? theme.revealRgb : theme.pulseRgb}, ${1 - pulsePhase})`;
+            ctx.lineWidth = 1.9;
             ctx.stroke();
           }
         }
@@ -335,12 +431,11 @@ const GlobeMap = (() => {
       // 9. Scharfer Kugel-Rand
       ctx.beginPath();
       path(SPHERE);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.34)';
-      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = theme.rimStroke;
+      ctx.lineWidth = 1.15;
       ctx.stroke();
     }
 
-    // Frame-Sync: maximal 1× pro Bildschirm-Refresh zeichnen
     let drawScheduled = false;
     function scheduleDraw() {
       if (drawScheduled) return;
@@ -350,6 +445,17 @@ const GlobeMap = (() => {
         draw();
       });
     }
+
+    // Theme-Umschalter Event
+    themeBtn.addEventListener('click', () => {
+      if (typeof Sound !== 'undefined') Sound.playClick();
+      const idx = THEME_ORDER.indexOf(activeThemeId);
+      activeThemeId = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
+      localStorage.setItem(THEME_STORAGE_KEY, activeThemeId);
+      themeBtn.textContent = THEMES[activeThemeId].label;
+      cachedGradTheme = null;
+      scheduleDraw();
+    });
 
     function resize() {
       const rect = container.getBoundingClientRect();
@@ -372,7 +478,6 @@ const GlobeMap = (() => {
       scheduleDraw();
     }
 
-    // Sanfte Kamera-Animation & Schwung-Physik (Inertia)
     let velLon = 0;
     let velLat = 0;
 
@@ -401,7 +506,7 @@ const GlobeMap = (() => {
           inertiaId = requestAnimationFrame(glide);
         } else {
           inertiaId = null;
-          scheduleDraw(); // Im Stillstand scharfes 50m-Mesh nachzeichnen
+          scheduleDraw();
         }
       }
       inertiaId = requestAnimationFrame(glide);
@@ -430,13 +535,12 @@ const GlobeMap = (() => {
           animId = requestAnimationFrame(step);
         } else {
           animId = null;
-          draw(); // Abschluss-Frame direkt in scharfem 50m
+          draw();
         }
       }
       animId = requestAnimationFrame(step);
     }
 
-    // Puls-Animation für winzige Inseln
     if (isTinyTarget) {
       const startPulse = performance.now();
       function pulseLoop(now) {
@@ -448,7 +552,6 @@ const GlobeMap = (() => {
       requestAnimationFrame(pulseLoop);
     }
 
-    // Touch- & Maus-Steuerung (1 Finger drehen + Schwung, 2 Finger Pinch-Zoom)
     let prevPinchDist = null;
     let lastMoveTime = 0;
 
@@ -512,7 +615,7 @@ const GlobeMap = (() => {
       if (wasSingle && performance.now() - lastMoveTime < 90) {
         startInertia();
       } else {
-        scheduleDraw(); // Scharfes 50m-Mesh nach Loslassen zeichnen
+        scheduleDraw();
       }
     }
     canvas.addEventListener('pointerup', endPointer);
@@ -534,7 +637,6 @@ const GlobeMap = (() => {
       { passive: false }
     );
 
-    // Steuer-Buttons
     const btnIn = document.getElementById('map-zoom-in');
     const btnOut = document.getElementById('map-zoom-out');
     const btnFocus = document.getElementById('map-focus');
