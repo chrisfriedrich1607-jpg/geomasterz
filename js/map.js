@@ -1,10 +1,12 @@
 /* ======================================================================
-   6. SHAPE- & 3D-GLOBUS-ENGINE (D3 V7 + WORLD-ATLAS)
+   6. SHAPE- & 3D-GLOBUS-ENGINE (D3 V7 + WORLD-ATLAS – 60 FPS OPTIMIZED)
    ====================================================================== */
 const ShapeEngine = (() => {
   let loaded = false;
   let loadingPromise = null;
   let allFeatures = [];
+  let lowResLand = null;
+  let lowResBorders = null;
   const featureByIso = new Map();
   const centroidByIso = new Map();
 
@@ -12,11 +14,16 @@ const ShapeEngine = (() => {
     if (loaded) return;
     if (loadingPromise) return loadingPromise;
     loadingPromise = (async () => {
-      const res = await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json');
-      if (!res.ok) throw new Error('Kartendaten konnten nicht geladen werden');
-      const topo = await res.json();
-      const fc = topojson.feature(topo, topo.objects.countries);
-      allFeatures = fc.features;
+      // 50m für exakte Umrisse & kleine Inseln + 110m parallel für 60-FPS-Globus
+      const [res50, res110] = await Promise.all([
+        fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json'),
+        fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json').catch(() => null)
+      ]);
+      if (!res50.ok) throw new Error('Kartendaten konnten nicht geladen werden');
+
+      const topo50 = await res50.json();
+      const fc50 = topojson.feature(topo50, topo50.objects.countries);
+      allFeatures = fc50.features;
 
       // Bei doppelten ISO-Codes immer die flächenmäßig größte Landmasse behalten
       for (const f of allFeatures) {
@@ -29,6 +36,21 @@ const ShapeEngine = (() => {
           centroidByIso.set(iso, d3.geoCentroid(f));
         }
       }
+
+      // Leichtgewichtiges Globus-Mesh (nur 2 Draw-Calls statt ~240!)
+      if (res110 && res110.ok) {
+        const topo110 = await res110.json();
+        lowResLand = topo110.objects.land
+          ? topojson.feature(topo110, topo110.objects.land)
+          : topojson.feature(topo110, topo110.objects.countries);
+        lowResBorders = topojson.mesh(topo110, topo110.objects.countries, (a, b) => a !== b);
+      } else {
+        lowResLand = topo50.objects.land
+          ? topojson.feature(topo50, topo50.objects.land)
+          : fc50;
+        lowResBorders = topojson.mesh(topo50, topo50.objects.countries, (a, b) => a !== b);
+      }
+
       loaded = true;
     })();
     return loadingPromise;
@@ -48,6 +70,14 @@ const ShapeEngine = (() => {
 
   function getAllFeatures() {
     return allFeatures;
+  }
+
+  function getLowResLand() {
+    return lowResLand;
+  }
+
+  function getLowResBorders() {
+    return lowResBorders;
   }
 
   // Haversine-Entfernung in km + Kompassrichtung
@@ -78,22 +108,33 @@ const ShapeEngine = (() => {
     return { km, arrow, pct };
   }
 
-  return { load, hasIso, getFeature, getCentroid, getAllFeatures, distanceAndBearing };
+  return {
+    load,
+    hasIso,
+    getFeature,
+    getCentroid,
+    getAllFeatures,
+    getLowResLand,
+    getLowResBorders,
+    distanceAndBearing
+  };
 })();
 
 /* ======================================================================
-   6B. INTERAKTIVER 3D-OLED-GLOBUS (RETINA CANVAS + D3 ORTHOGRAPHIC)
+   6B. INTERAKTIVER 3D-OLED-GLOBUS (60 FPS + SCHWUNG-PHYSIK)
    ====================================================================== */
 const GlobeMap = (() => {
   const graticule = d3.geoGraticule10();
+  const SPHERE = { type: 'Sphere' };
 
   function render(targetIso, container) {
     const canvas = document.createElement('canvas');
     canvas.className = 'globe-canvas';
     container.insertBefore(canvas, container.firstChild);
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: true });
 
-    const features = ShapeEngine.getAllFeatures();
+    const landMesh = ShapeEngine.getLowResLand();
+    const borderMesh = ShapeEngine.getLowResBorders();
     const targetFeature = ShapeEngine.getFeature(targetIso);
     const targetCentroid = ShapeEngine.getCentroid(targetIso) || [0, 20];
     const targetArea = targetFeature ? d3.geoArea(targetFeature) : 0.01;
@@ -117,56 +158,33 @@ const GlobeMap = (() => {
     const focusRot = [-targetCentroid[0], Math.max(-75, Math.min(75, -targetCentroid[1]))];
     let currentRot = [focusRot[0] - 32, Math.max(-65, Math.min(65, focusRot[1] + 10))];
     let currentScale = baseScale * 0.96;
+    let pulsePhase = 0;
+
+    // Gecachte Gradients (spart Arbeit pro Frame)
+    let cachedGradR = -1;
+    let cachedGlow = null;
+    let cachedOcean = null;
 
     const projection = d3
       .geoOrthographic()
       .clipAngle(90)
+      .precision(0.6)
       .translate([width / 2, height / 2])
       .scale(currentScale)
       .rotate([currentRot[0], currentRot[1], 0]);
 
     const path = d3.geoPath(projection, ctx);
 
-    function resize() {
-      const rect = container.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const oldBase = baseScale;
-      width = rect.width;
-      height = rect.height;
-      baseScale = Math.min(width, height) * 0.44;
-      if (oldBase > 0) {
-        currentScale = (currentScale / oldBase) * baseScale;
-      }
+    function ensureGradients(cx, cy, r) {
+      if (Math.abs(r - cachedGradR) < 0.5 && cachedGlow && cachedOcean) return;
+      cachedGradR = r;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cachedGlow = ctx.createRadialGradient(cx, cy, r * 0.88, cx, cy, r * 1.16);
+      cachedGlow.addColorStop(0, 'rgba(56, 189, 248, 0.22)');
+      cachedGlow.addColorStop(0.55, 'rgba(14, 165, 233, 0.08)');
+      cachedGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
 
-      projection.translate([width / 2, height / 2]).scale(currentScale);
-      draw();
-    }
-
-    function draw(pulsePhase = 0) {
-      if (!canvas.isConnected) return;
-      ctx.clearRect(0, 0, width, height);
-
-      const cx = width / 2;
-      const cy = height / 2;
-      const r = currentScale;
-
-      // 1. Subtiler Atmosphären-Glow hinter der Kugel
-      const glow = ctx.createRadialGradient(cx, cy, r * 0.88, cx, cy, r * 1.16);
-      glow.addColorStop(0, 'rgba(56, 189, 248, 0.22)');
-      glow.addColorStop(0.55, 'rgba(14, 165, 233, 0.08)');
-      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r * 1.16, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 2. Ozean-Kugel mit 3D-Lichtverlauf
-      const oceanGrad = ctx.createRadialGradient(
+      cachedOcean = ctx.createRadialGradient(
         cx - r * 0.32,
         cy - r * 0.32,
         r * 0.1,
@@ -174,40 +192,75 @@ const GlobeMap = (() => {
         cy,
         r
       );
-      oceanGrad.addColorStop(0, '#0f2744');
-      oceanGrad.addColorStop(0.6, '#08162b');
-      oceanGrad.addColorStop(1, '#030812');
+      cachedOcean.addColorStop(0, '#0f2744');
+      cachedOcean.addColorStop(0.6, '#08162b');
+      cachedOcean.addColorStop(1, '#030812');
+    }
 
+    function draw() {
+      if (!canvas.isConnected) return;
+      ctx.clearRect(0, 0, width, height);
+
+      const cx = width / 2;
+      const cy = height / 2;
+      const r = currentScale;
+      ensureGradients(cx, cy, r);
+
+      // 1. Atmosphären-Glow
+      ctx.fillStyle = cachedGlow;
       ctx.beginPath();
-      path({ type: 'Sphere' });
-      ctx.fillStyle = oceanGrad;
+      ctx.arc(cx, cy, r * 1.16, 0, Math.PI * 2);
       ctx.fill();
 
-      // 3. Gradnetz (Längen- & Breitengrade)
+      // 2. Ozean-Kugel
+      ctx.beginPath();
+      path(SPHERE);
+      ctx.fillStyle = cachedOcean;
+      ctx.fill();
+
+      // 3. Dezentes Gradnetz
       ctx.beginPath();
       path(graticule);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.07)';
       ctx.lineWidth = 0.6;
       ctx.stroke();
 
-      // 4. Alle Länder zeichnen
-      for (const f of features) {
-        const numId = String(f.id).padStart(3, '0');
-        const iso = NUMERIC_TO_ISO.get(numId);
-        const isTarget = f === targetFeature;
-        if (isTarget) continue; // Zielland zeichnen wir zuletzt obenauf
-
-        const isWrong = iso && wrongIsos.has(iso);
+      // 4. Alle Kontinente in EINEM Draw-Call (extrem schnell!)
+      if (landMesh) {
         ctx.beginPath();
-        path(f);
-        ctx.fillStyle = isWrong ? '#ef4444' : '#1c2a3f';
+        path(landMesh);
+        ctx.fillStyle = '#1c2a3f';
         ctx.fill();
-        ctx.strokeStyle = isWrong ? '#fca5a5' : '#0a1220';
+        ctx.strokeStyle = '#0a1220';
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+      }
+
+      // 5. Alle Ländergrenzen in EINEM Draw-Call
+      if (borderMesh) {
+        ctx.beginPath();
+        path(borderMesh);
+        ctx.strokeStyle = '#0a1220';
         ctx.lineWidth = 0.55;
         ctx.stroke();
       }
 
-      // 5. Zielland leuchtend obenauf
+      // 6. Falsch geratene Länder rot hervorheben
+      if (wrongIsos.size > 0) {
+        for (const iso of wrongIsos) {
+          const wf = ShapeEngine.getFeature(iso);
+          if (!wf) continue;
+          ctx.beginPath();
+          path(wf);
+          ctx.fillStyle = '#ef4444';
+          ctx.fill();
+          ctx.strokeStyle = '#fca5a5';
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        }
+      }
+
+      // 7. Gesuchtes Zielland gestochen scharf (50m) obenauf
       if (targetFeature) {
         ctx.beginPath();
         path(targetFeature);
@@ -218,7 +271,7 @@ const GlobeMap = (() => {
         ctx.stroke();
       }
 
-      // 6. Pulsierender Zielring für kleine Länder & Inseln
+      // 8. Pulsierender Zielring für kleine Länder & Inseln
       if (isTinyTarget && targetCentroid) {
         const dist = d3.geoDistance(targetCentroid, [-currentRot[0], -currentRot[1]]);
         if (dist < Math.PI / 2 - 0.04) {
@@ -236,30 +289,93 @@ const GlobeMap = (() => {
         }
       }
 
-      // 7. Scharfer Kugel-Rand (Atmosphären-Kante)
+      // 9. Scharfer Kugel-Rand
       ctx.beginPath();
-      path({ type: 'Sphere' });
+      path(SPHERE);
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.34)';
       ctx.lineWidth = 1.1;
       ctx.stroke();
     }
 
-    // Sanfte Kamera-Animation (kürzester Weg über den Globus)
+    // Frame-Sync: maximal 1× pro Bildschirm-Refresh zeichnen (eliminiert Delay!)
+    let drawScheduled = false;
+    function scheduleDraw() {
+      if (drawScheduled) return;
+      drawScheduled = true;
+      requestAnimationFrame(() => {
+        drawScheduled = false;
+        draw();
+      });
+    }
+
+    function resize() {
+      const rect = container.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const oldBase = baseScale;
+      width = rect.width;
+      height = rect.height;
+      baseScale = Math.min(width, height) * 0.44;
+      if (oldBase > 0) {
+        currentScale = (currentScale / oldBase) * baseScale;
+      }
+
+      // Cap bei DPR 2 → gestochen scharf, aber mehr als doppelt so schnell auf iPhone
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      cachedGradR = -1;
+      projection.translate([width / 2, height / 2]).scale(currentScale);
+      scheduleDraw();
+    }
+
+    // Sanfte Kamera-Animation & Schwung-Physik (Inertia)
     let animId = null;
-    function animateTo(targetRot, targetScale, duration = 620) {
+    let inertiaId = null;
+    let velLon = 0;
+    let velLat = 0;
+
+    function stopMotion() {
       cancelAnimationFrame(animId);
+      cancelAnimationFrame(inertiaId);
+      animId = null;
+      inertiaId = null;
+    }
+
+    function startInertia() {
+      if (Math.hypot(velLon, velLat) < 0.08) return;
+      function glide() {
+        if (!canvas.isConnected) return;
+        currentRot[0] = (currentRot[0] + velLon) % 360;
+        currentRot[1] = Math.max(-85, Math.min(85, currentRot[1] + velLat));
+        projection.rotate([currentRot[0], currentRot[1], 0]);
+        draw();
+
+        velLon *= 0.92;
+        velLat *= 0.92;
+        if (Math.hypot(velLon, velLat) > 0.04) {
+          inertiaId = requestAnimationFrame(glide);
+        } else {
+          inertiaId = null;
+        }
+      }
+      inertiaId = requestAnimationFrame(glide);
+    }
+
+    function animateTo(targetRot, targetScale, duration = 560) {
+      stopMotion();
       const startTime = performance.now();
       const startRot = currentRot.slice();
       const startScale = currentScale;
 
-      // Kürzester Drehweg entlang der Längengrade
       let dLon = ((targetRot[0] - startRot[0] + 540) % 360) - 180;
       const dLat = targetRot[1] - startRot[1];
 
       function step(now) {
         if (!canvas.isConnected) return;
         const t = Math.min(1, (now - startTime) / duration);
-        const ease = 1 - Math.pow(1 - t, 3); // Cubic Ease-Out
+        const ease = 1 - Math.pow(1 - t, 3);
 
         currentRot = [startRot[0] + dLon * ease, startRot[1] + dLat * ease];
         currentScale = startScale + (targetScale - startScale) * ease;
@@ -276,21 +392,21 @@ const GlobeMap = (() => {
     }
 
     // Puls-Animation für winzige Inseln
-    let pulseRaf = null;
     if (isTinyTarget) {
       const startPulse = performance.now();
       function pulseLoop(now) {
         if (!canvas.isConnected) return;
-        const phase = ((now - startPulse) % 1500) / 1500;
-        draw(phase);
-        pulseRaf = requestAnimationFrame(pulseLoop);
+        pulsePhase = ((now - startPulse) % 1500) / 1500;
+        if (!animId && !inertiaId) scheduleDraw();
+        requestAnimationFrame(pulseLoop);
       }
-      pulseRaf = requestAnimationFrame(pulseLoop);
+      requestAnimationFrame(pulseLoop);
     }
 
-    // Touch- & Maus-Steuerung (1 Finger drehen, 2 Finger Pinch-Zoom, Mausrad)
+    // Touch- & Maus-Steuerung (1 Finger drehen + Schwung, 2 Finger Pinch-Zoom)
     const pointers = new Map();
     let prevPinchDist = null;
+    let lastMoveTime = 0;
 
     function getPinchDist() {
       const pts = Array.from(pointers.values());
@@ -299,7 +415,9 @@ const GlobeMap = (() => {
     }
 
     canvas.addEventListener('pointerdown', (e) => {
-      cancelAnimationFrame(animId);
+      stopMotion();
+      velLon = 0;
+      velLat = 0;
       canvas.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) {
@@ -316,25 +434,38 @@ const GlobeMap = (() => {
 
       if (pointers.size === 1) {
         const sens = 0.42 * (baseScale / currentScale);
-        currentRot[0] = (currentRot[0] + dx * sens) % 360;
-        currentRot[1] = Math.max(-85, Math.min(85, currentRot[1] - dy * sens));
+        const stepLon = dx * sens;
+        const stepLat = -dy * sens;
+        currentRot[0] = (currentRot[0] + stepLon) % 360;
+        currentRot[1] = Math.max(-85, Math.min(85, currentRot[1] + stepLat));
         projection.rotate([currentRot[0], currentRot[1], 0]);
-        draw();
+
+        // Schwung sanft mitteln
+        velLon = velLon * 0.55 + stepLon * 0.45;
+        velLat = velLat * 0.55 + stepLat * 0.45;
+        lastMoveTime = performance.now();
+        scheduleDraw();
       } else if (pointers.size === 2) {
+        velLon = 0;
+        velLat = 0;
         const dist = getPinchDist();
         if (prevPinchDist && dist) {
           const factor = dist / prevPinchDist;
           currentScale = Math.max(baseScale * 0.85, Math.min(baseScale * 8, currentScale * factor));
           projection.scale(currentScale);
-          draw();
+          scheduleDraw();
         }
         prevPinchDist = dist;
       }
     });
 
     function endPointer(e) {
+      const wasSingle = pointers.size === 1;
       pointers.delete(e.pointerId);
       if (pointers.size < 2) prevPinchDist = null;
+      if (wasSingle && performance.now() - lastMoveTime < 90) {
+        startInertia();
+      }
     }
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', endPointer);
@@ -343,16 +474,16 @@ const GlobeMap = (() => {
       'wheel',
       (e) => {
         e.preventDefault();
-        cancelAnimationFrame(animId);
+        stopMotion();
         const factor = e.deltaY < 0 ? 1.15 : 0.87;
         currentScale = Math.max(baseScale * 0.85, Math.min(baseScale * 8, currentScale * factor));
         projection.scale(currentScale);
-        draw();
+        scheduleDraw();
       },
       { passive: false }
     );
 
-    // Steuer-Buttons (+, −, 🎯 Fokus, 🌍 Globus-Übersicht)
+    // Steuer-Buttons
     const btnIn = document.getElementById('map-zoom-in');
     const btnOut = document.getElementById('map-zoom-out');
     const btnFocus = document.getElementById('map-focus');
@@ -381,7 +512,6 @@ const GlobeMap = (() => {
       });
     }
 
-    // Automatisch scharf bleiben, wenn sich die iPhone-Tastatur öffnet/schließt
     if (window.ResizeObserver) {
       const ro = new ResizeObserver(() => {
         if (!canvas.isConnected) {
@@ -394,13 +524,12 @@ const GlobeMap = (() => {
     }
 
     resize();
-    // Sanfter Start-Spin direkt auf das gesuchte Land
-    animateTo(focusRot, computeFocusScale(), 700);
+    animateTo(focusRot, computeFocusScale(), 650);
 
     return {
       markWrong(iso) {
         wrongIsos.add(iso);
-        draw();
+        scheduleDraw();
       },
       revealCorrect() {
         revealed = true;
