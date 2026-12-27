@@ -222,7 +222,11 @@ const CloudSync = (() => {
     if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
       return 'Keine Internetverbindung – Spielstand bleibt lokal gespeichert.';
     }
-    if (msg.includes(TABLE_NAME) || msg.includes('PGRST205')) {
+    const code = String(err?.code || '');
+    if (code === '42501' || msg.includes('permission denied')) {
+      return `Keine Zugriffsrechte auf „${TABLE_NAME}“ – bitte GRANT-SQL in Supabase ausführen.`;
+    }
+    if (code === 'PGRST205' || msg.includes('Could not find the table')) {
       return `Tabelle „${TABLE_NAME}“ fehlt noch in Supabase (SQL-Schritt A2).`;
     }
     return msg;
