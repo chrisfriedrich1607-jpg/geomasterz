@@ -6,29 +6,29 @@
          ====================================================================== */
       const SEEN_VERSION_KEY = 'gm_last_seen_version';
       const APP_RELEASE = {
-        version: '1.5',
+        version: '1.6',
         title: 'Was ist neu?',
-        subtitle: 'Alles Neue seit dem Start von GeoMasterz:',
+        subtitle: 'Ab sofort geht dein Fortschritt nie wieder verloren:',
         items: [
           {
-            emoji: '🌍',
-            title: '3D-Wissens-Atlas',
-            desc: 'Neuer Tab unten: Globus mit Fortschritts-Farben (Rot → Grün), Steckbrief & Kontinent-Balken.'
+            emoji: '☁️',
+            title: 'Automatischer Cloud-Sync',
+            desc: 'Melde dich oben rechts über das Wolken-Icon an – Punkte, Streaks, Level und dein 3D-Atlas bleiben ab sofort live zwischen PC & Handy synchron.'
           },
           {
-            emoji: '🎯',
-            title: 'Kontinent-Filter',
-            desc: 'Trainiere im Endlos-Modus direkt ab der Lobby gezielt Europa, Asien, Afrika & Co.'
+            emoji: '🔀',
+            title: 'Schlaues Zusammenführen (Smart-Merge)',
+            desc: 'Beim ersten Login auf dem Handy werden dein lokaler Stand und die Cloud automatisch kombiniert – nichts wird versehentlich überschrieben.'
           },
           {
-            emoji: '🎨',
-            title: '3D-Globus-Themes & scharfe Inseln',
-            desc: 'Wechsle unten links am Globus zwischen Erde, Bunt & OLED – inkl. gestochen scharfer Mini-Inseln.'
+            emoji: '🟢',
+            title: 'Live-Sync-Status oben rechts',
+            desc: 'Der kleine Farbpunkt an der Wolke zeigt dir jederzeit sofort, ob alles sicher in der Cloud liegt (Grün = synchron).'
           },
           {
-            emoji: '💡',
-            title: 'Fairere Tipp-Regel',
-            desc: 'Runden mit Tipp zählen nicht mehr als richtig und landen zum Üben in der Fehlerliste.'
+            emoji: '🔓',
+            title: 'Weiterhin freiwillig',
+            desc: 'Du kannst auch komplett ohne Konto weiterspielen – ein Account ist rein optional für die Synchronisierung über mehrere Geräte.'
           }
         ]
       };
