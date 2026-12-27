@@ -198,7 +198,8 @@
             direction: 'mixed',
             optionsCount: 6,
             difficulty: 'all',
-            confusion: true
+            confusion: true,
+            region: 'all'
           },
           categories: {
             flags: defaultCatState(),
@@ -417,6 +418,35 @@
       /* ======================================================================
          10. RENDERING: LOBBY, KATEGORIEN, LEVEL-PFAD
          ====================================================================== */
+      function renderRegionBar() {
+        const bar = document.getElementById('home-region-bar');
+        if (!bar) return;
+        const activeReg = state.settings.region || 'all';
+        const items = [
+          { id: 'all', label: '🌍 Alle' },
+          { id: 'EU', label: 'Europa' },
+          { id: 'AS', label: 'Asien' },
+          { id: 'AF', label: 'Afrika' },
+          { id: 'NA', label: 'Nordamerika' },
+          { id: 'SA', label: 'Südamerika' },
+          { id: 'OC', label: 'Ozeanien' }
+        ];
+        bar.innerHTML = '';
+        items.forEach((it) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'region-pill' + (activeReg === it.id ? ' active' : '');
+          btn.textContent = it.label;
+          btn.addEventListener('click', () => {
+            Sound.playClick();
+            state.settings.region = it.id;
+            saveState();
+            renderHome();
+          });
+          bar.appendChild(btn);
+        });
+      }
+
       function renderHome() {
         const catMeta = CATEGORIES.find((c) => c.id === curCat());
         const cs = curCatState();
@@ -441,12 +471,16 @@
           : 'Höchster Rang erreicht!';
 
         // Endlos-Untertitel
+        // Kontinent-Leiste & Endlos-Untertitel
+        renderRegionBar();
+        const activeReg = state.settings.region || 'all';
+        const regLabel = activeReg === 'all' ? 'Alle Länder' : (REGION_NAMES[activeReg] || activeReg);
         const diffLabel =
           state.settings.difficulty === 'all'
-            ? 'Alle Länder'
+            ? regLabel
             : state.settings.difficulty === 'medhard'
-              ? 'Mittel & Schwer'
-              : 'Nur Schwer';
+              ? `${regLabel} · Mittel+`
+              : `${regLabel} · Schwer`;
         if (isTextInputMode()) {
           document.getElementById('endless-subtitle').textContent = `${diffLabel} · Tippen mit Vorschlägen`;
         } else {
@@ -578,7 +612,9 @@
       }
 
       function pickDistractors(target, count, useConfusion, rand = Math.random) {
+        const activeReg = quiz && quiz.mode === 'endless' ? (state.settings.region || 'all') : 'all';
         const pool = COUNTRIES.filter((c) => c.iso !== target.iso);
+        const regPool = activeReg !== 'all' ? pool.filter((c) => c.region === activeReg) : pool;
         let candidates = [];
 
         if (useConfusion) {
@@ -588,7 +624,7 @@
               candidates = grp
                 .filter((iso) => iso !== target.iso)
                 .map((iso) => COUNTRY_MAP.get(iso))
-                .filter(Boolean);
+                .filter((c) => c && (activeReg === 'all' || c.region === activeReg));
             }
           } else if (curCat() === 'capitals') {
             candidates = pool.filter((c) => c.region === target.region);
@@ -599,6 +635,14 @@
         const used = new Set([target.iso]);
 
         for (const c of shuffle(candidates, rand)) {
+          if (chosen.length >= count) break;
+          if (!used.has(c.iso)) {
+            used.add(c.iso);
+            chosen.push(c);
+          }
+        }
+
+        for (const c of shuffle(regPool, rand)) {
           if (chosen.length >= count) break;
           if (!used.has(c.iso)) {
             used.add(c.iso);
@@ -672,12 +716,24 @@
           queue = shuffle(isos.map((iso) => COUNTRY_MAP.get(iso)).filter(Boolean));
           total = null;
         } else {
-          // Endlos
-          let diffPool = fullPool;
+          // Endlos (inkl. Kontinent-Filter)
+          const activeReg = state.settings.region || 'all';
+          let regPool = activeReg === 'all'
+            ? fullPool
+            : fullPool.filter((c) => c.region === activeReg);
+
+          let diffPool = regPool;
           if (state.settings.difficulty === 'medhard') {
-            diffPool = fullPool.filter((c) => c.tier >= 4);
+            diffPool = regPool.filter((c) => c.tier >= 4);
           } else if (state.settings.difficulty === 'hard') {
-            diffPool = fullPool.filter((c) => c.tier >= 7);
+            diffPool = regPool.filter((c) => c.tier >= 7);
+          }
+
+          if (diffPool.length < 3) {
+            diffPool = regPool;
+            if (activeReg !== 'all') {
+              showToast(`Zeige alle Länder in ${REGION_NAMES[activeReg]}`);
+            }
           }
           queue = shuffle(diffPool);
           total = null;
