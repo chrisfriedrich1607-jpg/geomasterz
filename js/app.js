@@ -1135,6 +1135,9 @@
             chip.innerHTML = `<img src="${flagUrl(country.iso)}" alt="" /> Flagge`;
           }
           row.appendChild(chip);
+          if (quiz.hintStep === 1) {
+            showToast('Mit Tipp zählt diese Runde nicht als richtig');
+          }
         });
 
         btnGiveUp.addEventListener('click', () => {
@@ -1160,13 +1163,14 @@
 
           quiz.guesses.push({ iso: guessCountry.iso, name: guessCountry.name, isCorrect, dist });
 
+          const usedHint = quiz.hintStep > 0;
           const gList = document.getElementById('guesses-list');
           const row = document.createElement('div');
-          row.className = 'guess-row' + (isCorrect ? ' correct' : '');
+          row.className = 'guess-row' + (isCorrect && !usedHint ? ' correct' : '');
           row.innerHTML = `
             <span>${guessCountry.name}</span>
             <span class="guess-meta">
-              ${isCorrect ? '🎉 Treffer!' : `${dist.km.toLocaleString('de-DE')} km ${dist.arrow} · ${dist.pct}%`}
+              ${isCorrect ? (usedHint ? '💡 Mit Tipp' : '🎉 Treffer!') : `${dist.km.toLocaleString('de-DE')} km ${dist.arrow} · ${dist.pct}%`}
             </span>
           `;
           gList.prepend(row);
@@ -1178,7 +1182,7 @@
             btnHint.disabled = true;
             btnGiveUp.disabled = true;
             if (quiz.mapController) quiz.mapController.revealCorrect();
-            processResult(true, `${target.name} (${target.capital})`);
+            processResult(!usedHint, `${target.name} (${target.capital})`, usedHint);
           } else {
             Sound.playWrong();
             if (quiz.mapController) quiz.mapController.markWrong(guessCountry.iso);
@@ -1318,7 +1322,7 @@
       /* ----------------------------------------------------------------------
          11C. ERGEBNISVERARBEITUNG (STREAK, FEHLERLISTE, SOUND, KONFETTI)
          ---------------------------------------------------------------------- */
-      function processResult(isCorrect, revealText) {
+      function processResult(isCorrect, revealText, usedHint = false) {
         const cs = curCatState();
         const iso = quiz.current.iso;
         quiz.results.push(isCorrect);
@@ -1359,7 +1363,9 @@
           }
 
           elFeedbackBar.className = 'feedback-bar show ok';
-          elFeedbackBar.textContent = `✓ Richtig! ${revealText}${extraMsg}`;
+          elFeedbackBar.textContent = usedHint
+            ? `💡 Mit Tipp gelöst (zählt nicht): ${revealText}`
+            : `✕ Lösung: ${revealText}`;
           elQuizStreakBadge.textContent = `${quiz.streak} 🔥`;
           saveState();
 
