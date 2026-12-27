@@ -2,6 +2,38 @@
       'use strict';
 
       /* ======================================================================
+         0. RELEASE-VERSION & CHANGELOG („WAS IST NEU?“-POPUP)
+         ====================================================================== */
+      const SEEN_VERSION_KEY = 'gm_last_seen_version';
+      const APP_RELEASE = {
+        version: '1.5',
+        title: 'Was ist neu?',
+        subtitle: 'Alles Neue seit dem Start von GeoMasterz:',
+        items: [
+          {
+            emoji: '🌍',
+            title: '3D-Wissens-Atlas',
+            desc: 'Neuer Tab unten: Globus mit Fortschritts-Farben (Rot → Grün), Steckbrief & Kontinent-Balken.'
+          },
+          {
+            emoji: '🎯',
+            title: 'Kontinent-Filter',
+            desc: 'Trainiere im Endlos-Modus direkt ab der Lobby gezielt Europa, Asien, Afrika & Co.'
+          },
+          {
+            emoji: '🎨',
+            title: '3D-Globus-Themes & scharfe Inseln',
+            desc: 'Wechsle unten links am Globus zwischen Erde, Bunt & OLED – inkl. gestochen scharfer Mini-Inseln.'
+          },
+          {
+            emoji: '💡',
+            title: 'Fairere Tipp-Regel',
+            desc: 'Runden mit Tipp zählen nicht mehr als richtig und landen zum Üben in der Fehlerliste.'
+          }
+        ]
+      };
+
+      /* ======================================================================
          1. PWA ICON (GLOBUS + AUSGEDACHTE FLAGGE) & MANIFEST
          ====================================================================== */
       function buildAppIconCanvas(size) {
@@ -1657,11 +1689,85 @@
         syncVisualViewport();
       }
 
+      /* ======================================================================
+         14. WAS-IST-NEU-POPUP (CHANGELOG)
+         ====================================================================== */
+      const elChangelogModal = document.getElementById('changelog-modal');
+
+      function renderChangelog() {
+        const badge = document.getElementById('cl-version-badge');
+        const title = document.getElementById('cl-title');
+        const sub = document.getElementById('cl-subtitle');
+        const list = document.getElementById('cl-list');
+        const verLbl = document.getElementById('settings-version-label');
+
+        if (verLbl) verLbl.textContent = APP_RELEASE.version;
+        if (badge) badge.textContent = `v${APP_RELEASE.version}`;
+        if (title) title.textContent = APP_RELEASE.title;
+        if (sub) sub.textContent = APP_RELEASE.subtitle;
+        if (list) {
+          list.innerHTML = APP_RELEASE.items
+            .map(
+              (it) => `
+                <li class="cl-item">
+                  <span class="cl-item-emoji">${it.emoji}</span>
+                  <div class="cl-item-body">
+                    <div class="cl-item-title">${it.title}</div>
+                    <div class="cl-item-desc">${it.desc}</div>
+                  </div>
+                </li>
+              `
+            )
+            .join('');
+        }
+      }
+
+      function openChangelog() {
+        renderChangelog();
+        if (elChangelogModal) elChangelogModal.classList.add('open');
+      }
+
+      function closeChangelog() {
+        if (elChangelogModal) elChangelogModal.classList.remove('open');
+        try {
+          localStorage.setItem(SEEN_VERSION_KEY, APP_RELEASE.version);
+        } catch {}
+      }
+
+      document.getElementById('btn-close-changelog')?.addEventListener('click', () => {
+        Sound.playClick();
+        closeChangelog();
+      });
+      document.getElementById('btn-changelog-ok')?.addEventListener('click', () => {
+        Sound.playClick();
+        closeChangelog();
+      });
+      elChangelogModal?.addEventListener('click', (e) => {
+        if (e.target === elChangelogModal) closeChangelog();
+      });
+      document.getElementById('btn-open-changelog')?.addEventListener('click', () => {
+        Sound.playClick();
+        elSettingsModal.classList.remove('open');
+        openChangelog();
+      });
+
+      function initChangelog() {
+        renderChangelog();
+        let lastSeen = null;
+        try {
+          lastSeen = localStorage.getItem(SEEN_VERSION_KEY);
+        } catch {}
+        if (lastSeen !== APP_RELEASE.version) {
+          setTimeout(() => openChangelog(), 350);
+        }
+      }
+
       window.addEventListener('load', () => {
         initPwaIconAndManifest();
         if (isTextInputMode()) {
           ShapeEngine.load().then(() => renderHome()).catch(() => {});
         }
         renderHome();
+        initChangelog();
       });
     })();

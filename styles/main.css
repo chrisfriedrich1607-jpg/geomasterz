@@ -1958,3 +1958,91 @@
   border-color: var(--accent-emerald);
   color: #a7f3d0;
 }
+
+/* ==========================================================================
+   VERSIONSLINK & WAS-IST-NEU-POPUP (CHANGELOG)
+   ========================================================================== */
+.version-link-btn {
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-align: center;
+  border-radius: 10px;
+  transition: color 0.15s ease;
+}
+
+.version-link-btn:active {
+  color: var(--accent-blue);
+}
+
+.changelog-sheet {
+  gap: 12px;
+}
+
+.changelog-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cl-version-badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34d399;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.cl-subtitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.cl-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 2px 0 4px;
+}
+
+.cl-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: #0b101b;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.cl-item-emoji {
+  font-size: 18px;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.cl-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cl-item-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.cl-item-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}

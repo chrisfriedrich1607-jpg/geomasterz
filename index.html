@@ -18,7 +18,7 @@
   <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
 
   
-<link rel="stylesheet" href="styles/main.css" />
+<link rel="stylesheet" href="styles/main.css?v=1.5" />
 
 </head>
 <body>
@@ -279,13 +279,35 @@
       </div>
 
       <button id="btn-settings-done" class="btn-primary">Fertig</button>
+
+      <button type="button" id="btn-open-changelog" class="version-link-btn">
+        Version <span id="settings-version-label">1.5</span> · Was ist neu?
+      </button>
     </div>
   </div>#
 
-  <script src="js/countries.js"></script>
-  <script src="js/sound.js"></script>
-  <script src="js/map.js"></script>
-  <script src="js/atlas.js"></script>
-  <script src="js/app.js"></script>
+  <!-- ====================================================================
+       WAS-IST-NEU MODAL (RELEASE-POPUP)
+       ==================================================================== -->
+  <div id="changelog-modal" class="modal-backdrop">
+    <div class="modal-sheet changelog-sheet">
+      <div class="modal-header">
+        <div class="changelog-head">
+          <span id="cl-version-badge" class="cl-version-badge">v1.5</span>
+          <div id="cl-title" class="modal-title">Was ist neu?</div>
+        </div>
+        <button type="button" id="btn-close-changelog" class="icon-btn" aria-label="Schließen">✕</button>
+      </div>
+      <div id="cl-subtitle" class="cl-subtitle"></div>
+      <ul id="cl-list" class="cl-list"></ul>
+      <button type="button" id="btn-changelog-ok" class="btn-primary">Alles klar! 🚀</button>
+    </div>
+  </div>
+
+  <script src="js/countries.js?v=1.5"></script>
+  <script src="js/sound.js?v=1.5"></script>
+  <script src="js/map.js?v=1.5"></script>
+  <script src="js/atlas.js?v=1.5"></script>
+  <script src="js/app.js?v=1.5"></script>
 </body>
 </html>
