@@ -16,6 +16,9 @@
   <!-- D3 v7 & TopoJSON Client für echte Länder-Umrisse & interaktive Weltkarte -->
   <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+  
+  <!-- Supabase JS v2 für automatischen Cloud-Sync -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   
 <link rel="stylesheet" href="styles/main.css?v=1.5" />
@@ -39,6 +42,10 @@
           </div>
         </div>
         <div class="top-actions">
+          <button id="btn-cloud-top" class="icon-btn cloud-top-btn" aria-label="Cloud-Sync">
+            ☁️
+            <span id="cloud-status-dot" class="cloud-dot logged_out"></span>
+          </button>
           <button id="btn-mute" class="icon-btn" aria-label="Ton an/aus">🔊</button>
           <button id="btn-settings" class="icon-btn" aria-label="Einstellungen">⚙️</button>
         </div>
@@ -280,6 +287,17 @@
 
       <button id="btn-settings-done" class="btn-primary">Fertig</button>
 
+      <button type="button" id="btn-open-cloud" class="cloud-entry-btn">
+        <div class="cloud-entry-left">
+          <span class="cloud-entry-icon">☁️</span>
+          <div>
+            <div class="toggle-title">Cloud-Sync</div>
+            <div id="settings-cloud-desc" class="toggle-desc">Automatisch auf PC & iPhone speichern</div>
+          </div>
+        </div>
+        <span id="settings-cloud-status" class="cloud-entry-status muted">Nicht angemeldet</span>
+      </button>
+
       <button type="button" id="btn-open-changelog" class="version-link-btn">
         Version <span id="settings-version-label">1.5</span> · Was ist neu?
       </button>
@@ -304,10 +322,91 @@
     </div>
   </div>
 
+  <!-- ====================================================================
+       CLOUD-SYNC MODAL (SUPABASE)
+       ==================================================================== -->
+  <div id="cloud-modal" class="modal-backdrop">
+    <div class="modal-sheet cloud-sheet">
+      <div class="modal-header">
+        <div class="modal-title">☁️ Cloud-Sync</div>
+        <button type="button" id="btn-close-cloud" class="icon-btn" aria-label="Schließen">✕</button>
+      </div>
+
+      <!-- Hinweis, falls URL/Key noch nicht eingetragen sind -->
+      <div id="cloud-unconfigured-box" class="cloud-box" style="display: none;">
+        <div class="cloud-info-text">
+          Trage in <strong>js/cloud.js</strong> oben deine <code>SUPABASE_URL</code> und deinen
+          <code>SUPABASE_PUBLISHABLE_KEY</code> ein, um den automatischen Sync zu aktivieren.
+        </div>
+      </div>
+
+      <!-- Ansicht: Ausgeloggt (Anmelden / Registrieren) -->
+      <div id="cloud-auth-box" class="cloud-box" style="display: none;">
+        <div class="cloud-info-text">
+          Melde dich einmalig an – ab dann werden alle Punkte, Streaks, Level und dein 3D-Atlas
+          automatisch zwischen PC & iPhone synchronisiert.
+        </div>
+
+        <div id="cloud-auth-tabs" class="segmented">
+          <button type="button" class="seg-btn active" data-mode="login">Anmelden</button>
+          <button type="button" class="seg-btn" data-mode="signup">Registrieren</button>
+        </div>
+
+        <form id="cloud-auth-form" class="cloud-form">
+          <input
+            id="cloud-email"
+            class="cloud-input"
+            type="email"
+            autocomplete="email"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder="E-Mail-Adresse"
+            required
+          />
+          <input
+            id="cloud-password"
+            class="cloud-input"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Passwort"
+            required
+          />
+          <button type="submit" id="cloud-btn-submit" class="btn-primary">Anmelden</button>
+        </form>
+      </div>
+
+      <!-- Ansicht: Eingeloggt -->
+      <div id="cloud-logged-box" class="cloud-box" style="display: none;">
+        <div class="cloud-status-card">
+          <div class="cloud-status-row">
+            <span>Konto</span>
+            <strong id="cloud-user-email">–</strong>
+          </div>
+          <div class="cloud-status-row">
+            <span>Status</span>
+            <span id="cloud-sync-pill" class="cloud-status-pill synced">Synchronisiert ✓</span>
+          </div>
+          <div class="cloud-status-row">
+            <span>Letzter Sync</span>
+            <strong id="cloud-last-sync">Noch nicht</strong>
+          </div>
+        </div>
+        <button type="button" id="cloud-btn-sync-now" class="btn-primary">🔄 Jetzt synchronisieren</button>
+        <button type="button" id="cloud-btn-logout" class="btn-secondary">🚪 Abmelden</button>
+        <div class="cloud-footnote">
+          Dein Fortschritt bleibt beim Abmelden sicher auf diesem Gerät gespeichert.
+        </div>
+      </div>
+
+      <div id="cloud-msg" class="cloud-msg"></div>
+    </div>
+  </div>
+
   <script src="js/countries.js?v=1.5"></script>
   <script src="js/sound.js?v=1.5"></script>
   <script src="js/map.js?v=1.5"></script>
   <script src="js/atlas.js?v=1.5"></script>
+  <script src="js/cloud.js?v=1.5"></script>
   <script src="js/app.js?v=1.5"></script>
 </body>
 </html>

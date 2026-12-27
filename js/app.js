@@ -260,11 +260,14 @@
       }
 
       let state = loadState();
-      function saveState() {
+      function saveState(skipCloud = false) {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         } catch (err) {
           console.warn('Speichern fehlgeschlagen:', err);
+        }
+        if (!skipCloud && typeof CloudSync !== 'undefined') {
+          CloudSync.markLocalChange();
         }
       }
 
@@ -1762,6 +1765,8 @@
         }
       }
 
+
+
       window.addEventListener('load', () => {
         initPwaIconAndManifest();
         if (isTextInputMode()) {
@@ -1769,5 +1774,24 @@
         }
         renderHome();
         initChangelog();
+        if (typeof CloudSync !== 'undefined') {
+          CloudSync.init({
+            getState: () => state,
+            applyState: (newState) => {
+              state = newState;
+              saveState(true);
+              renderSettingsModal();
+              if (screens.home?.classList.contains('active')) renderHome();
+              if (screens.categories?.classList.contains('active')) renderCategories();
+              if (screens.levels?.classList.contains('active')) renderLevels();
+              if (screens.atlas?.classList.contains('active') && typeof Atlas !== 'undefined') {
+                Atlas.open(state, saveState, showToast);
+              }
+            },
+            defaultCatState,
+            showToast,
+            onOpen: () => elSettingsModal.classList.remove('open')
+          });
+        }
       });
-    })();
+})();
