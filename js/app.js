@@ -184,6 +184,7 @@
           unlockedLevel: 1,
           levelBests: {},
           mistakes: {}, // { iso: hits (0 oder 1) }
+          mastered: {}, // { iso: true } -> 1x richtig gemeistert
           dailyStreak: 0,
           lastDailyDate: null,
           dailyResults: {} // { 'YYYY-MM-DD': { score, results: [bool...] } }
@@ -380,6 +381,7 @@
         home: document.getElementById('screen-home'),
         categories: document.getElementById('screen-categories'),
         levels: document.getElementById('screen-levels'),
+        atlas: document.getElementById('screen-atlas'),
         quiz: document.getElementById('screen-quiz'),
         summary: document.getElementById('screen-summary')
       };
@@ -401,7 +403,7 @@
         Object.entries(screens).forEach(([k, el]) => {
           el.classList.toggle('active', k === name);
         });
-        const isMainTab = name === 'home' || name === 'categories' || name === 'levels';
+        const isMainTab = name === 'home' || name === 'categories' || name === 'levels' || name === 'atlas';
         elBottomNav.classList.toggle('hidden', !isMainTab);
         document.querySelectorAll('.nav-tab').forEach((btn) => {
           btn.classList.toggle('active', btn.dataset.tab === name);
@@ -409,6 +411,7 @@
         if (name === 'home') renderHome();
         if (name === 'categories') renderCategories();
         if (name === 'levels') renderLevels();
+        if (name === 'atlas' && typeof Atlas !== 'undefined') Atlas.open(state, saveState, showToast);
       }
 
       /* ======================================================================
@@ -1267,6 +1270,8 @@
         if (isCorrect) {
           quiz.score++;
           quiz.streak++;
+          if (!cs.mastered) cs.mastered = {};
+          cs.mastered[iso] = true;
           if (quiz.streak > (cs.bestStreak || 0)) {
             cs.bestStreak = quiz.streak;
           }
@@ -1307,6 +1312,7 @@
           quiz.streak = 0;
           // Automatisch in Fehlerliste eintragen (bzw. zurück auf 0/2)
           cs.mistakes[iso] = 0;
+          if (cs.mastered) delete cs.mastered[iso];
           saveState();
 
           Sound.playWrong();
