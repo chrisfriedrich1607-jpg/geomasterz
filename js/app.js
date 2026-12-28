@@ -217,7 +217,7 @@
           levelBests: {},
           mistakes: {}, // { iso: hits (0 oder 1) }
           mastered: {}, // { iso: true } -> 1x richtig gemeistert
-          endlessSeen: [], // [ 'de', 'fr', ... ] -> schon im Endlos-Modus dran gewesen
+          endlessSeen: [], // [ 'de', 'fr', ... ] -> im Endlos-Modus schon richtig beantwortet
           dailyStreak: 0,
           lastDailyDate: null,
           dailyResults: {} // { 'YYYY-MM-DD': { score, results: [bool...] } }
@@ -718,14 +718,37 @@
         const seen = getEndlessSeen(cs);
         if (!seen.includes(iso)) {
           seen.push(iso);
-          saveState();
         }
+      }
+
+      function unmarkEndlessSeen(cs, iso) {
+        if (!iso || !Array.isArray(cs.endlessSeen)) return;
+        cs.endlessSeen = cs.endlessSeen.filter((x) => x !== iso);
       }
 
       function resetEndlessSeenForPool(cs, pool) {
         const poolIsos = new Set(pool.map((c) => c.iso));
         cs.endlessSeen = getEndlessSeen(cs).filter((iso) => !poolIsos.has(iso));
         saveState();
+      }
+
+      function requeueEndlessCountryRandomly(country) {
+        if (!quiz || !country) return;
+        // Doppelten Eintrag im noch kommenden Teil der Queue verhindern
+        const alreadyUpcoming = quiz.queue.slice(quiz.index).some((c) => c.iso === country.iso);
+        if (alreadyUpcoming) return;
+
+        const remaining = quiz.queue.length - quiz.index;
+        if (remaining <= 0) {
+          // Einziges noch offenes Land im Stapel: bleibt dran, bis es einmal sitzt
+          quiz.queue.splice(quiz.index, 0, country);
+          return;
+        }
+        // Mindestens 1 anderes Land dazwischen, sonst komplett zufällige Position
+        const minIdx = quiz.index + 1;
+        const maxIdx = quiz.queue.length;
+        const insertIdx = minIdx + Math.floor(Math.random() * (maxIdx - minIdx + 1));
+        quiz.queue.splice(insertIdx, 0, country);
       }
 
       async function startQuiz(mode, opts = {}) {
@@ -871,13 +894,11 @@
             quiz.index = 0;
             showToast('Alle Länder durch – neu gemischt!');
           }
-          const next = quiz.queue[quiz.index++];
-          markEndlessSeen(cs, next?.iso);
-          return next;
+          return quiz.queue[quiz.index++];
         }
 
         if (quiz.index >= quiz.queue.length) return null;
-        return quiz.queue[quiz.index++];
+          return quiz.queue[quiz.index++];
       }
 
       function renderQuestion() {
@@ -1460,6 +1481,9 @@
             ? `💡 Mit Tipp gelöst (zählt nicht): ${revealText}`
             : `✕ Lösung: ${revealText}`;
           elQuizStreakBadge.textContent = `${quiz.streak} 🔥`;
+          if (quiz.mode === 'endless') {
+            markEndlessSeen(cs, iso);
+          }
           saveState();
 
           nextTimer = setTimeout(() => renderQuestion(), 900);
@@ -1468,6 +1492,10 @@
           // Automatisch in Fehlerliste eintragen (bzw. zurück auf 0/2)
           cs.mistakes[iso] = 0;
           if (cs.mastered) delete cs.mastered[iso];
+          if (quiz.mode === 'endless') {
+            unmarkEndlessSeen(cs, iso);
+            requeueEndlessCountryRandomly(quiz.current);
+          }
           saveState();
 
           Sound.playWrong();

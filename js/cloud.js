@@ -181,10 +181,11 @@ const CloudSync = (() => {
         }
       }
 
-      // Endlos-Stapel: Vereinigung beider Geräte, damit nichts doppelt kommt
+      // Endlos-Stapel: Vereinigung beider Geräte; neuere Fehler bleiben wieder offen
+      const nSeenSet = new Set(nCat.endlessSeen || []);
       const endlessSeen = Array.from(
         new Set([...(oCat.endlessSeen || []), ...(nCat.endlessSeen || [])])
-      );
+      ).filter((iso) => nSeenSet.has(iso) || nCat.mistakes[iso] === undefined);
 
       mergedCats[catId] = {
         bestStreak: Math.max(nCat.bestStreak || 0, oCat.bestStreak || 0),
