@@ -217,6 +217,7 @@
           levelBests: {},
           mistakes: {}, // { iso: hits (0 oder 1) }
           mastered: {}, // { iso: true } -> 1x richtig gemeistert
+          endlessSeen: [], // [ 'de', 'fr', ... ] -> schon im Endlos-Modus dran gewesen
           dailyStreak: 0,
           lastDailyDate: null,
           dailyResults: {} // { 'YYYY-MM-DD': { score, results: [bool...] } }
@@ -516,8 +517,20 @@
             : state.settings.difficulty === 'medhard'
               ? `${regLabel} · Mittel+`
               : `${regLabel} · Schwer`;
+        const deckPool = getPoolForCategory(curCat());
+        let deckSuffix = '';
+        if (deckPool.length > 0) {
+          let regPool = activeReg === 'all' ? deckPool : deckPool.filter((c) => c.region === activeReg);
+          let diffPool = regPool;
+          if (state.settings.difficulty === 'medhard') diffPool = regPool.filter((c) => c.tier >= 4);
+          else if (state.settings.difficulty === 'hard') diffPool = regPool.filter((c) => c.tier >= 7);
+          if (diffPool.length < 3) diffPool = regPool;
+          const seenSet = new Set(getEndlessSeen(cs));
+          const seenCount = diffPool.filter((c) => seenSet.has(c.iso)).length;
+          deckSuffix = ` · ${seenCount}/${diffPool.length}`;
+        }
         if (isTextInputMode()) {
-          document.getElementById('endless-subtitle').textContent = `${diffLabel} · Tippen mit Vorschlägen`;
+          document.getElementById('endless-subtitle').textContent = `${diffLabel}${deckSuffix} · Tippen mit Vorschlägen`;
         } else {
           const dirLabel =
             state.settings.direction === 'mixed'
@@ -529,7 +542,7 @@
                 : curCat() === 'flags'
                   ? 'Flagge → Land'
                   : 'Stadt → Land';
-          document.getElementById('endless-subtitle').textContent = `${diffLabel} · ${state.settings.optionsCount} Optionen · ${dirLabel}`;
+          document.getElementById('endless-subtitle').textContent = `${diffLabel}${deckSuffix} · ${state.settings.optionsCount} Optionen · ${dirLabel}`;
         }
 
         // Tages-Challenge Slot
@@ -695,6 +708,26 @@
         return chosen;
       }
 
+      function getEndlessSeen(cs) {
+        if (!Array.isArray(cs.endlessSeen)) cs.endlessSeen = [];
+        return cs.endlessSeen;
+      }
+
+      function markEndlessSeen(cs, iso) {
+        if (!iso) return;
+        const seen = getEndlessSeen(cs);
+        if (!seen.includes(iso)) {
+          seen.push(iso);
+          saveState();
+        }
+      }
+
+      function resetEndlessSeenForPool(cs, pool) {
+        const poolIsos = new Set(pool.map((c) => c.iso));
+        cs.endlessSeen = getEndlessSeen(cs).filter((iso) => !poolIsos.has(iso));
+        saveState();
+      }
+
       async function startQuiz(mode, opts = {}) {
         clearTimeout(nextTimer);
         const catId = curCat();
@@ -719,6 +752,7 @@
         let queue = [];
         let total = null;
         let dailySeedRand = Math.random;
+        let endlessPool = null;
 
         if (mode === 'daily') {
           const today = todayKey();
@@ -770,7 +804,18 @@
               showToast(`Zeige alle Länder in ${REGION_NAMES[activeReg]}`);
             }
           }
-          queue = shuffle(diffPool);
+
+          endlessPool = diffPool;
+          const seenSet = new Set(getEndlessSeen(cs));
+          let unseen = diffPool.filter((c) => !seenSet.has(c.iso));
+
+          if (unseen.length === 0 && diffPool.length > 0) {
+            resetEndlessSeenForPool(cs, diffPool);
+            unseen = diffPool;
+            showToast('Alle Länder durch – neu gemischt!');
+          }
+
+          queue = shuffle(unseen);
           total = null;
         }
 
@@ -779,6 +824,7 @@
           catId,
           level: opts.level || null,
           queue,
+          endlessPool,
           index: 0,
           total,
           score: 0,
@@ -811,11 +857,23 @@
         }
 
         if (quiz.mode === 'endless') {
+          const cs = curCatState();
           if (quiz.index >= quiz.queue.length) {
-            quiz.queue = shuffle(quiz.queue);
+            const lastIso = quiz.current?.iso || quiz.queue[quiz.queue.length - 1]?.iso || null;
+            const pool = quiz.endlessPool && quiz.endlessPool.length > 0 ? quiz.endlessPool : quiz.queue;
+            resetEndlessSeenForPool(cs, pool);
+            const nextQueue = shuffle(pool);
+            if (nextQueue.length > 1 && lastIso && nextQueue[0].iso === lastIso) {
+              const swapIdx = 1 + Math.floor(Math.random() * (nextQueue.length - 1));
+              [nextQueue[0], nextQueue[swapIdx]] = [nextQueue[swapIdx], nextQueue[0]];
+            }
+            quiz.queue = nextQueue;
             quiz.index = 0;
+            showToast('Alle Länder durch – neu gemischt!');
           }
-          return quiz.queue[quiz.index++];
+          const next = quiz.queue[quiz.index++];
+          markEndlessSeen(cs, next?.iso);
+          return next;
         }
 
         if (quiz.index >= quiz.queue.length) return null;

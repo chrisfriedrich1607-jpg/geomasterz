@@ -89,7 +89,8 @@ const CloudSync = (() => {
       levelBests: { ...(rc.levelBests || {}) },
       mistakes: { ...(rc.mistakes || {}) },
       mastered: { ...(rc.mastered || {}) },
-      dailyResults: { ...(rc.dailyResults || {}) }
+      dailyResults: { ...(rc.dailyResults || {}) },
+      endlessSeen: Array.isArray(rc.endlessSeen) ? rc.endlessSeen.slice() : []
     };
   }
 
@@ -180,12 +181,18 @@ const CloudSync = (() => {
         }
       }
 
+      // Endlos-Stapel: Vereinigung beider Geräte, damit nichts doppelt kommt
+      const endlessSeen = Array.from(
+        new Set([...(oCat.endlessSeen || []), ...(nCat.endlessSeen || [])])
+      );
+
       mergedCats[catId] = {
         bestStreak: Math.max(nCat.bestStreak || 0, oCat.bestStreak || 0),
         unlockedLevel: Math.max(nCat.unlockedLevel || 1, oCat.unlockedLevel || 1),
         levelBests,
         mistakes,
         mastered,
+        endlessSeen,
         dailyStreak,
         lastDailyDate,
         dailyResults
